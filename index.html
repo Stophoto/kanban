@@ -64,10 +64,10 @@
   .toggle button.active .tcount{background:var(--white);color:var(--need);}
 
   /* ---- needs-list filter: text chips ---- */
-  .chips{display:flex;gap:20px;overflow-x:auto;padding:16px 0 4px;scrollbar-width:none;}
+  .chips{display:flex;gap:15px;overflow-x:auto;padding:16px 0 4px;scrollbar-width:none;}
   .chips::-webkit-scrollbar{display:none;}
-  .chip{flex-shrink:0;font-size:12px;font-weight:700;color:var(--grey);cursor:pointer;white-space:nowrap;padding:2px 0 7px;
-    position:relative;letter-spacing:.6px;text-transform:uppercase;transition:color .15s;}
+  .chip{flex-shrink:0;font-size:11.5px;font-weight:700;color:var(--grey);cursor:pointer;white-space:nowrap;padding:2px 0 7px;
+    position:relative;letter-spacing:.5px;text-transform:uppercase;transition:color .15s;}
   .chip.sel{color:var(--black);}
   .chip.sel::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2.5px;background:var(--teal);}
 
@@ -291,7 +291,7 @@
   .toast{position:fixed;bottom:calc(96px + var(--safe-bottom));left:50%;transform:translateX(-50%) translateY(12px);
     background:var(--black);color:var(--white);padding:13px 20px;border-radius:13px;font-size:13.5px;font-weight:600;z-index:80;
     opacity:0;pointer-events:none;transition:all .25s;box-shadow:0 8px 24px rgba(0,0,0,.24);white-space:nowrap;max-width:90vw;}
-  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  .toast.show{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0);}
   .toast .undo{color:var(--teal-bright);font-weight:800;margin-left:12px;text-transform:uppercase;letter-spacing:.5px;cursor:pointer;}
 
   /* ---- sync indicator states ---- */
@@ -742,7 +742,11 @@ let backend = 'local';     // 'firebase' once a real config connects; otherwise 
 let mode = localStorage.getItem('pantry_mode') || 'catalog';
 let filter = 'all';
 let catFilter = 'all';     // active category quick-filter ('all' = every category)
-let printGroupBy = localStorage.getItem('pantry_print_group') || 'cat';  // 'cat' | 'store' — printable list grouping
+// 'store' | 'cat' — how the shopping list is grouped, on screen AND on paper.
+// (Older builds stored the print-only choice under pantry_print_group; honour it once.)
+let listGroupBy = localStorage.getItem('pantry_list_group')
+  || localStorage.getItem('pantry_print_group') || 'store';
+if(listGroupBy!=='cat' && listGroupBy!=='store') listGroupBy='store';
 let editingId = null;
 let draft = {store:'grocery', routing:'anywhere', qty:1, dest:'needs'};
 // collapsed departments: stored as a set of "store|dept" keys
@@ -1073,7 +1077,7 @@ function updateListCount(){
 function renderCatalog(){
   const body=document.getElementById('catBody');
   if(!synced){ body.innerHTML=loadingHTML(); return; }
-  let pool=items.filter(i=>(filter==='all'||i.store===filter)&&catMatch(i));
+  let pool=items.filter(i=>(filter==='all'||i.store===filter)&&catMatch(i)).sort(byName);
   if(!pool.length){ body.innerHTML=`<div class="empty"><div class="e-ico">${ICON.box}</div><p>${catFilter==='all'?'Nothing here yet.':'No '+esc(catFilter)+' items here.'}</p></div>`; return; }
 
   let html='';
@@ -1104,7 +1108,7 @@ function renderCatalog(){
   body.innerHTML=html;
 }
 function storeHeader(s,count){
-  return `<div class="store-h"><span class="sh-name">${STORES[s].name}</span><span class="sh-count">${count} ITEMS</span></div>`;
+  return `<div class="store-h"><span class="sh-name">${STORES[s].name}</span><span class="sh-count">${count} ITEM${count===1?'':'S'}</span></div>`;
 }
 function collapseAllBtn(s,depts){
   const anyOpen=depts.some(d=>!isCollapsed(s,d));
@@ -1149,10 +1153,27 @@ function renderList(){
     return;
   }
   let html='';
+  if(filter==='all' && listGroupBy==='cat'){
+    // one flat list: departments in store-layout order, items A→Z, every row
+    // tagged with the store it belongs to (routeTag does that given a foreign ctx)
+    const keys=DEPT_ORDER.filter(d=>onList.some(i=>i.dept===d));
+    onList.forEach(i=>{ if(!keys.includes(i.dept)) keys.push(i.dept); });   // never drop an item
+    keys.forEach(d=>{
+      const dg=onList.filter(i=>i.dept===d).filter(catMatch).sort(byName);
+      if(!dg.length) return;
+      html+=deptBar('bycat',d,dg.length);
+      const open=!isCollapsed('bycat',d);
+      html+=`<div class="dept-items${open?'':' collapsed'}" style="${open?'max-height:none':'max-height:0'}"><div class="group">`;
+      html+=dg.map(i=>listRow(i,'bycat')).join('');
+      html+=`</div></div>`;
+    });
+    body.innerHTML=printbar()+ (html || emptyListHTML());
+    return;
+  }
   const stores = filter==='all' ? STORE_ORDER : [filter];
   stores.forEach(s=>{
     const visible = (filter==='all' ? onList.filter(i=>i.store===s) : onList.filter(i=>canBuyAt(i,s)))
-      .filter(catMatch);
+      .filter(catMatch).sort(byName);
     if(!visible.length) return;
     const depts=DEPT_ORDER.filter(d=>visible.some(i=>i.dept===d));
     if(filter==='all'){ html+=storeHeader(s,visible.length); }
@@ -1176,29 +1197,37 @@ function renderList(){
       html+=`</div></div>`;
     });
   });
-  if(!html){ html=`<div class="empty"><div class="e-ico">${ICON.box}</div><p>No ${catFilter==='all'?'':esc(catFilter)+' '}items on your shopping list${filter==='all'?'':' for '+esc(STORES[filter].name)}.</p></div>`; }
-  const g=printGroupBy;
-  const printBtn=`<div class="printbar">
-    <div class="printgroup" role="group" aria-label="Group printable list by">
+  body.innerHTML=printbar()+ (html || emptyListHTML());
+}
+function byName(a,b){ return a.name.localeCompare(b.name); }
+function emptyListHTML(){
+  return `<div class="empty"><div class="e-ico">${ICON.box}</div><p>No ${catFilter==='all'?'':esc(catFilter)+' '}items on your shopping list${filter==='all'?'':' for '+esc(STORES[filter].name)}.</p></div>`;
+}
+// Group toggle + print button. The Category/Store choice regroups the list you're
+// looking at (and the printout follows it); inside a single store's view the list
+// is already grouped by department, so only Print is offered there.
+function printbar(){
+  const g=listGroupBy;
+  const seg = filter==='all' ? `<div class="printgroup" role="group" aria-label="Group shopping list by">
       <span class="pg-lbl">Group</span>
-      <button class="pg-opt${g==='cat'?' sel':''}" data-g="cat" onclick="setPrintGroup('cat')">Category</button>
-      <button class="pg-opt${g==='store'?' sel':''}" data-g="store" onclick="setPrintGroup('store')">Store</button>
-    </div>
+      <button class="pg-opt${g==='cat'?' sel':''}" data-g="cat" onclick="setListGroup('cat')">Category</button>
+      <button class="pg-opt${g==='store'?' sel':''}" data-g="store" onclick="setListGroup('store')">Store</button>
+    </div>` : '';
+  return `<div class="printbar">${seg}
     <button class="printbtn" onclick="printList()" title="Print order list" aria-label="Print order list">${ICON.print}<span>Print</span></button>
   </div>`;
-  body.innerHTML=printBtn+html;
 }
-function setPrintGroup(g){
-  printGroupBy=g; try{ localStorage.setItem('pantry_print_group',g); }catch(e){}
-  document.querySelectorAll('.pg-opt').forEach(b=>b.classList.toggle('sel', b.dataset.g===g));
+function setListGroup(g){
+  listGroupBy=g; try{ localStorage.setItem('pantry_list_group',g); }catch(e){}
+  renderList();
 }
 // Build a clean, paper-friendly order list and hand it to the browser's print dialog.
-// Groups by category or by store (printGroupBy); the per-row tag flips to show the OTHER
-// dimension. Always prints the whole shopping list, ignoring the on-screen filters.
+// Groups the same way the on-screen list does (listGroupBy); the per-row tag flips to
+// show the OTHER dimension. Always prints the whole shopping list, ignoring filters.
 function printList(){
   const onList=items.filter(i=>i.onList);
   if(!onList.length){ toast('Nothing on your list to print'); return; }
-  const byStore = printGroupBy==='store';
+  const byStore = listGroupBy==='store';
   // outer groups: store names (in aisle/store order) or categories (in physical layout order)
   let groups;
   if(byStore){
@@ -1274,11 +1303,6 @@ function undoRestock(id){
   i.onList=true; i.checked=false; persistItem(i); refresh();
   document.getElementById('toast').classList.remove('show');
 }
-function stepQty(id,d){
-  const i=items.find(x=>x.id===id); if(!i)return;
-  i.qty=Math.max(1,Math.min(24,i.qty+d)); persistItem(i); refresh();
-}
-
 // ============ ADD / EDIT ============
 function buildSegs(){
   document.getElementById('fStore').innerHTML=STORE_ORDER.map(s=>`<div class="opt ${draft.store===s?'sel':''}" onclick="pickStore('${s}')">${STORES[s].name}</div>`).join('');

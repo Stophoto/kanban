@@ -11,7 +11,7 @@
 // Bump CACHE ('pantry-v1' -> 'pantry-v2' ...) any time you want to force every
 // phone to drop the old cached shell on next launch.
 
-const CACHE = 'pantry-ben-v1';
+const CACHE = 'pantry-ben-v2';
 const ASSETS = [
   './',
   './index.html',

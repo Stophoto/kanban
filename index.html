@@ -64,10 +64,10 @@
   .toggle button.active .tcount{background:var(--white);color:var(--need);}
 
   /* ---- needs-list filter: text chips ---- */
-  .chips{display:flex;gap:20px;overflow-x:auto;padding:16px 0 4px;scrollbar-width:none;}
+  .chips{display:flex;gap:15px;overflow-x:auto;padding:16px 0 4px;scrollbar-width:none;}
   .chips::-webkit-scrollbar{display:none;}
-  .chip{flex-shrink:0;font-size:12px;font-weight:700;color:var(--grey);cursor:pointer;white-space:nowrap;padding:2px 0 7px;
-    position:relative;letter-spacing:.6px;text-transform:uppercase;transition:color .15s;}
+  .chip{flex-shrink:0;font-size:11.5px;font-weight:700;color:var(--grey);cursor:pointer;white-space:nowrap;padding:2px 0 7px;
+    position:relative;letter-spacing:.5px;text-transform:uppercase;transition:color .15s;}
   .chip.sel{color:var(--black);}
   .chip.sel::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2.5px;background:var(--teal);}
 
@@ -167,6 +167,18 @@
     padding:16px 2px 6px;display:flex;align-items:center;gap:10px;}
   .or-line::before,.or-line::after{content:"";flex:1;height:1px;background:var(--divider);}
 
+  /* "or grab here anyway" section at the foot of a store's shopping list —
+     deliberately quieter than a department header: it's an offer, not the list */
+  .elsebar{display:flex;align-items:center;gap:9px;width:100%;background:none;border:none;cursor:pointer;
+    padding:20px 0 9px;border-bottom:1.5px solid var(--divider);margin-top:26px;}
+  .elsebar .eb-name{font-family:var(--font);font-weight:800;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--grey);}
+  .elsebar .eb-count{font-size:10px;font-weight:800;color:var(--teal);background:var(--teal-tint);border-radius:999px;
+    min-width:20px;height:20px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;}
+  .elsebar .eb-chev{width:16px;height:16px;color:var(--grey);margin-left:auto;display:flex;
+    transition:transform .24s cubic-bezier(.32,.72,0,1);}
+  .elsebar.collapsed .eb-chev{transform:rotate(-90deg);}
+  .eb-hint{font-size:11.5px;color:var(--grey);font-weight:500;line-height:1.5;padding:9px 2px 2px;}
+
   /* empty */
   .empty{text-align:center;padding:64px 30px;color:var(--grey);}
   .empty .e-ico{width:44px;height:44px;margin:0 auto 18px;opacity:.4;color:var(--teal);}
@@ -198,9 +210,12 @@
     font-weight:800;font-size:11px;letter-spacing:.8px;text-transform:uppercase;}
   .searchdock .sd-new svg{width:17px;height:17px;}
   .searchdock.has-text .sd-new{display:none;}
+  /* while searching the dock rides at the TOP of the screen, so the results sit
+     right under it and the keyboard can never hide them */
+  .searchdock.searching{top:calc(12px + var(--safe-top));bottom:auto;}
 
-  /* search results overlay */
-  .results{position:fixed;inset:0;z-index:48;background:var(--white);padding:calc(16px + var(--safe-top)) 20px 100px;overflow-y:auto;display:none;}
+  /* search results overlay — fills the screen under the top-docked search bar */
+  .results{position:fixed;inset:0;z-index:48;background:var(--white);padding:calc(86px + var(--safe-top)) 20px 45vh;overflow-y:auto;display:none;}
   .results.open{display:block;}
   .results h3{font-family:var(--font);font-weight:800;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--teal);margin:8px 2px 4px;}
   .res-done{font-family:var(--font);font-weight:800;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--black);cursor:pointer;padding:8px;}
@@ -291,7 +306,7 @@
   .toast{position:fixed;bottom:calc(96px + var(--safe-bottom));left:50%;transform:translateX(-50%) translateY(12px);
     background:var(--black);color:var(--white);padding:13px 20px;border-radius:13px;font-size:13.5px;font-weight:600;z-index:80;
     opacity:0;pointer-events:none;transition:all .25s;box-shadow:0 8px 24px rgba(0,0,0,.24);white-space:nowrap;max-width:90vw;}
-  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  .toast.show{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0);}
   .toast .undo{color:var(--teal-bright);font-weight:800;margin-left:12px;text-transform:uppercase;letter-spacing:.5px;cursor:pointer;}
 
   /* ---- sync indicator states ---- */
@@ -742,7 +757,11 @@ let backend = 'local';     // 'firebase' once a real config connects; otherwise 
 let mode = localStorage.getItem('pantry_mode') || 'catalog';
 let filter = 'all';
 let catFilter = 'all';     // active category quick-filter ('all' = every category)
-let printGroupBy = localStorage.getItem('pantry_print_group') || 'cat';  // 'cat' | 'store' — printable list grouping
+// 'store' | 'cat' — how the shopping list is grouped, on screen AND on paper.
+// (Older builds stored the print-only choice under pantry_print_group; honour it once.)
+let listGroupBy = localStorage.getItem('pantry_list_group')
+  || localStorage.getItem('pantry_print_group') || 'store';
+if(listGroupBy!=='cat' && listGroupBy!=='store') listGroupBy='store';
 let editingId = null;
 let draft = {store:'grocery', routing:'anywhere', qty:1, dest:'needs'};
 // collapsed departments: stored as a set of "store|dept" keys
@@ -772,7 +791,12 @@ function setAllDepts(store,deptList,collapse){
 
 function uid(){ return 'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
 function stripId(i){ const { id, ...rest } = i; return rest; }
-function refresh(){ renderChips(); ensureCatFilter(); render(); }
+function refresh(){
+  renderChips(); ensureCatFilter(); render();
+  // an edit made from inside the search overlay shows up in its rows right away
+  const r=document.getElementById('results');
+  if(r && r.classList.contains('open')) onSearch();
+}
 
 /* ============ STORAGE LAYER ============
    Two backends behind one tiny interface:
@@ -1025,7 +1049,9 @@ function renderChips(){
   const c=document.getElementById('chips');
   const counts={};
   STORE_ORDER.forEach(s=>{
-    counts[s] = mode==='list' ? items.filter(i=>i.onList && canBuyAt(i,s)).length : items.filter(i=>i.store===s).length;
+    // list mode counts a store's OWN items — the flexible extras live in the
+    // "or grab here anyway" section with their own count.
+    counts[s] = mode==='list' ? items.filter(i=>i.onList && i.store===s).length : items.filter(i=>i.store===s).length;
   });
   const allCount = mode==='list' ? items.filter(i=>i.onList).length : items.length;
   let html=`<div class="chip ${filter==='all'?'sel':''}" data-s="all" onclick="setFilter('all')"><span class="cdot"></span>All</div>`;
@@ -1073,7 +1099,7 @@ function updateListCount(){
 function renderCatalog(){
   const body=document.getElementById('catBody');
   if(!synced){ body.innerHTML=loadingHTML(); return; }
-  let pool=items.filter(i=>(filter==='all'||i.store===filter)&&catMatch(i));
+  let pool=items.filter(i=>(filter==='all'||i.store===filter)&&catMatch(i)).sort(byName);
   if(!pool.length){ body.innerHTML=`<div class="empty"><div class="e-ico">${ICON.box}</div><p>${catFilter==='all'?'Nothing here yet.':'No '+esc(catFilter)+' items here.'}</p></div>`; return; }
 
   let html='';
@@ -1104,7 +1130,7 @@ function renderCatalog(){
   body.innerHTML=html;
 }
 function storeHeader(s,count){
-  return `<div class="store-h"><span class="sh-name">${STORES[s].name}</span><span class="sh-count">${count} ITEMS</span></div>`;
+  return `<div class="store-h"><span class="sh-name">${STORES[s].name}</span><span class="sh-count">${count} ITEM${count===1?'':'S'}</span></div>`;
 }
 function collapseAllBtn(s,depts){
   const anyOpen=depts.some(d=>!isCollapsed(s,d));
@@ -1149,56 +1175,110 @@ function renderList(){
     return;
   }
   let html='';
-  const stores = filter==='all' ? STORE_ORDER : [filter];
-  stores.forEach(s=>{
-    const visible = (filter==='all' ? onList.filter(i=>i.store===s) : onList.filter(i=>canBuyAt(i,s)))
-      .filter(catMatch);
-    if(!visible.length) return;
-    const depts=DEPT_ORDER.filter(d=>visible.some(i=>i.dept===d));
-    if(filter==='all'){ html+=storeHeader(s,visible.length); }
-    else { html+=collapseAllBtn(s,depts); }
+  if(filter==='all' && listGroupBy==='cat'){
+    // one flat list: departments in store-layout order, items A→Z, every row
+    // tagged with the store it belongs to (routeTag does that given a foreign ctx)
+    const keys=DEPT_ORDER.filter(d=>onList.some(i=>i.dept===d));
+    onList.forEach(i=>{ if(!keys.includes(i.dept)) keys.push(i.dept); });   // never drop an item
+    keys.forEach(d=>{
+      const dg=onList.filter(i=>i.dept===d).filter(catMatch).sort(byName);
+      if(!dg.length) return;
+      html+=deptBar('bycat',d,dg.length);
+      const open=!isCollapsed('bycat',d);
+      html+=`<div class="dept-items${open?'':' collapsed'}" style="${open?'max-height:none':'max-height:0'}"><div class="group">`;
+      html+=dg.map(i=>listRow(i,'bycat')).join('');
+      html+=`</div></div>`;
+    });
+    body.innerHTML=printbar()+ (html || emptyListHTML());
+    return;
+  }
+  if(filter!=='all'){
+    // A store's view is THAT store's list. Items homed elsewhere never mix into the
+    // departments; the flexible ("anywhere") ones wait in one quiet section at the
+    // bottom, collapsed until asked for.
+    const s=filter;
+    const home=onList.filter(i=>i.store===s).filter(catMatch).sort(byName);
+    const away=onList.filter(i=>i.store!==s && i.routing==='anywhere').filter(catMatch).sort(byName);
+    if(!home.length && !away.length){ body.innerHTML=printbar()+emptyListHTML(); return; }
+    const depts=DEPT_ORDER.filter(d=>home.some(i=>i.dept===d));
+    home.forEach(i=>{ if(!depts.includes(i.dept)) depts.push(i.dept); });   // never drop an item
+    if(depts.length) html+=collapseAllBtn(s,depts);
     depts.forEach(d=>{
-      const dg=visible.filter(i=>i.dept===d);
-      const anchored=dg.filter(i=>i.store===s&&(i.routing==='locked'||i.routing==='wait'));
-      const homeAny=dg.filter(i=>i.store===s&&i.routing==='anywhere');
-      const elsewhere=dg.filter(i=>i.store!==s);
-      const topGroup=anchored.concat(homeAny);
+      const dg=home.filter(i=>i.dept===d);
       html+=deptBar(s,d,dg.length);
       const open=!isCollapsed(s,d);
       html+=`<div class="dept-items${open?'':' collapsed'}" style="${open?'max-height:none':'max-height:0'}"><div class="group">`;
-      if(filter!=='all' && topGroup.length && elsewhere.length){
-        html+=topGroup.map(i=>listRow(i,s)).join('');
-        html+=`<div class="or-line">or grab here anyway</div>`;
-        html+=elsewhere.map(i=>listRow(i,s)).join('');
-      } else {
-        html+=dg.map(i=>listRow(i, filter==='all'?'all':s)).join('');
+      html+=dg.map(i=>listRow(i,s)).join('');
+      html+=`</div></div>`;
+    });
+    if(!home.length){ html+=`<div class="empty" style="padding:38px 30px 20px"><p>No ${esc(STORES[s].name)} items on your shopping list.</p></div>`; }
+    if(away.length){
+      const open=elseOpen.has(s);
+      html+=`<button class="elsebar${open?'':' collapsed'}" onclick="toggleElse('${s}')" aria-expanded="${open}">
+        <span class="eb-name">Or grab here anyway</span>
+        <span class="eb-count">${away.length}</span>
+        <span class="eb-chev">${ICON.chevD}</span></button>`;
+      if(open){
+        html+=`<div class="eb-hint">Usually bought elsewhere, but flexible — tick them off here if it saves a trip.</div>`;
+        html+=`<div class="group">`+away.map(i=>listRow(i,s)).join('')+`</div>`;
       }
+    }
+    body.innerHTML=printbar()+html;
+    return;
+  }
+  STORE_ORDER.forEach(s=>{
+    const visible = onList.filter(i=>i.store===s).filter(catMatch).sort(byName);
+    if(!visible.length) return;
+    const depts=DEPT_ORDER.filter(d=>visible.some(i=>i.dept===d));
+    html+=storeHeader(s,visible.length);
+    depts.forEach(d=>{
+      const dg=visible.filter(i=>i.dept===d);
+      html+=deptBar(s,d,dg.length);
+      const open=!isCollapsed(s,d);
+      html+=`<div class="dept-items${open?'':' collapsed'}" style="${open?'max-height:none':'max-height:0'}"><div class="group">`;
+      html+=dg.map(i=>listRow(i,'all')).join('');
       html+=`</div></div>`;
     });
   });
-  if(!html){ html=`<div class="empty"><div class="e-ico">${ICON.box}</div><p>No ${catFilter==='all'?'':esc(catFilter)+' '}items on your shopping list${filter==='all'?'':' for '+esc(STORES[filter].name)}.</p></div>`; }
-  const g=printGroupBy;
-  const printBtn=`<div class="printbar">
-    <div class="printgroup" role="group" aria-label="Group printable list by">
+  body.innerHTML=printbar()+ (html || emptyListHTML());
+}
+// "grab here anyway" section: closed unless this store's was opened before.
+let elseOpen=loadElseOpen();
+function loadElseOpen(){ try{return new Set(JSON.parse(localStorage.getItem('pantry_else_open'))||[])}catch(e){return new Set()} }
+function toggleElse(s){
+  if(elseOpen.has(s)) elseOpen.delete(s); else elseOpen.add(s);
+  try{ localStorage.setItem('pantry_else_open', JSON.stringify([...elseOpen])); }catch(e){}
+  renderList();
+}
+function byName(a,b){ return a.name.localeCompare(b.name); }
+function emptyListHTML(){
+  return `<div class="empty"><div class="e-ico">${ICON.box}</div><p>No ${catFilter==='all'?'':esc(catFilter)+' '}items on your shopping list${filter==='all'?'':' for '+esc(STORES[filter].name)}.</p></div>`;
+}
+// Group toggle + print button. The Category/Store choice regroups the list you're
+// looking at (and the printout follows it); inside a single store's view the list
+// is already grouped by department, so only Print is offered there.
+function printbar(){
+  const g=listGroupBy;
+  const seg = filter==='all' ? `<div class="printgroup" role="group" aria-label="Group shopping list by">
       <span class="pg-lbl">Group</span>
-      <button class="pg-opt${g==='cat'?' sel':''}" data-g="cat" onclick="setPrintGroup('cat')">Category</button>
-      <button class="pg-opt${g==='store'?' sel':''}" data-g="store" onclick="setPrintGroup('store')">Store</button>
-    </div>
+      <button class="pg-opt${g==='cat'?' sel':''}" data-g="cat" onclick="setListGroup('cat')">Category</button>
+      <button class="pg-opt${g==='store'?' sel':''}" data-g="store" onclick="setListGroup('store')">Store</button>
+    </div>` : '';
+  return `<div class="printbar">${seg}
     <button class="printbtn" onclick="printList()" title="Print order list" aria-label="Print order list">${ICON.print}<span>Print</span></button>
   </div>`;
-  body.innerHTML=printBtn+html;
 }
-function setPrintGroup(g){
-  printGroupBy=g; try{ localStorage.setItem('pantry_print_group',g); }catch(e){}
-  document.querySelectorAll('.pg-opt').forEach(b=>b.classList.toggle('sel', b.dataset.g===g));
+function setListGroup(g){
+  listGroupBy=g; try{ localStorage.setItem('pantry_list_group',g); }catch(e){}
+  renderList();
 }
 // Build a clean, paper-friendly order list and hand it to the browser's print dialog.
-// Groups by category or by store (printGroupBy); the per-row tag flips to show the OTHER
-// dimension. Always prints the whole shopping list, ignoring the on-screen filters.
+// Groups the same way the on-screen list does (listGroupBy); the per-row tag flips to
+// show the OTHER dimension. Always prints the whole shopping list, ignoring filters.
 function printList(){
   const onList=items.filter(i=>i.onList);
   if(!onList.length){ toast('Nothing on your list to print'); return; }
-  const byStore = printGroupBy==='store';
+  const byStore = listGroupBy==='store';
   // outer groups: store names (in aisle/store order) or categories (in physical layout order)
   let groups;
   if(byStore){
@@ -1274,11 +1354,6 @@ function undoRestock(id){
   i.onList=true; i.checked=false; persistItem(i); refresh();
   document.getElementById('toast').classList.remove('show');
 }
-function stepQty(id,d){
-  const i=items.find(x=>x.id===id); if(!i)return;
-  i.qty=Math.max(1,Math.min(24,i.qty+d)); persistItem(i); refresh();
-}
-
 // ============ ADD / EDIT ============
 function buildSegs(){
   document.getElementById('fStore').innerHTML=STORE_ORDER.map(s=>`<div class="opt ${draft.store===s?'sel':''}" onclick="pickStore('${s}')">${STORES[s].name}</div>`).join('');
@@ -1435,7 +1510,7 @@ function askConfirm(title,msg,onYes){
 }
 function doConfirm(){ const a=confirmAction; closeConfirm(); if(a) a(); }
 function closeConfirm(){ document.getElementById('confirm').classList.remove('open'); confirmAction=null; }
-function openSheet(){ const s=document.getElementById('sheet'); s.style.transition=''; s.style.transform=''; s.scrollTop=0; document.getElementById('scrim').classList.add('open'); s.classList.add('open'); }
+function openSheet(){ const s=document.getElementById('sheet'); s.style.transition=''; s.style.transform=''; s.scrollTop=0; document.getElementById('scrim').classList.add('open'); s.classList.add('open'); document.getElementById('globalSearch').blur(); }
 function closeSheet(){ const s=document.getElementById('sheet'); s.style.transition=''; s.style.transform=''; document.getElementById('scrim').classList.remove('open'); s.classList.remove('open'); document.getElementById('fName').blur(); }
 
 let toastT;
@@ -1446,11 +1521,16 @@ function toastUndo(msg,id){ const t=document.getElementById('toast'); t.innerHTM
 
 // ============ GLOBAL SEARCH ============
 function focusSearch(e){ document.getElementById('globalSearch').focus(); }
-function openResults(){ document.getElementById('results').classList.add('open'); onSearch(); }
+function openResults(){
+  document.getElementById('results').classList.add('open');
+  document.getElementById('searchdock').classList.add('searching');
+  onSearch();
+}
 function closeResults(){
   document.getElementById('results').classList.remove('open');
-  const dock=document.getElementById('searchdock'); dock.classList.remove('has-text');
+  const dock=document.getElementById('searchdock'); dock.classList.remove('has-text','searching');
   document.getElementById('globalSearch').value='';
+  document.getElementById('globalSearch').blur();
 }
 function clearSearch(e){ e.stopPropagation();
   document.getElementById('globalSearch').value=''; onSearch();
@@ -1460,12 +1540,13 @@ function onSearch(){
   const q=document.getElementById('globalSearch').value.toLowerCase().trim();
   const dock=document.getElementById('searchdock');
   dock.classList.toggle('has-text', q.length>0);
+  dock.classList.add('searching');
   const res=document.getElementById('results');
   if(!res.classList.contains('open')) res.classList.add('open');
   const head=document.getElementById('resHead');
   const body=document.getElementById('resBody');
   if(!q){ head.textContent='Type to search'; body.innerHTML=`<div class="empty" style="padding:40px"><p>Start typing to find anything in your needs list.</p></div>`; return; }
-  const matches=items.filter(i=>i.name.toLowerCase().includes(q)||(i.detail||'').toLowerCase().includes(q));
+  const matches=items.filter(i=>searchMatch(i,q));
   if(!matches.length){
     head.textContent='No matches';
     body.innerHTML=`<div class="empty" style="padding:40px"><p>Nothing called “${esc(q)}”.</p>
@@ -1473,17 +1554,30 @@ function onSearch(){
     return;
   }
   head.textContent=`${matches.length} result${matches.length>1?'s':''}`;
-  // group by store for clarity
+  // rows work like the needs list: the circle quick-adds, the row opens the full editor
   let html='<div class="group">';
-  matches.forEach(i=>{
+  matches.sort(byName).forEach(i=>{
     const detail=i.detail?`<div class="r-detail">${esc(i.detail)}</div>`:'';
-    const circle = i.onList ? `<div class="r-add done">${ICON.check}</div>` : `<div class="r-add">${ICON.plus}</div>`;
-    html+=`<div class="row ${i.onList?'added':''}" onclick="searchAdd('${i.id}')">
-      <div class="r-body"><div class="r-name">${esc(i.name)}</div>${detail}</div>
-      <span class="r-tag anywhere">${STORES[i.store].name}</span>${circle}</div>`;
+    const circle = i.onList ? `<div class="r-add done" onclick="event.stopPropagation();searchAdd('${i.id}')">${ICON.check}</div>`
+                            : `<div class="r-add" onclick="event.stopPropagation();searchAdd('${i.id}')">${ICON.plus}</div>`;
+    const qtyHint = i.onList && i.qty>1 ? `<span class="r-tag wait">${i.qty} to buy</span>` : '';
+    html+=`<div class="row ${i.onList?'added':''}" onclick="editItem('${i.id}')">
+      <div class="r-body"><div class="r-name">${esc(i.name)}${i.photo?` <span class="r-cam">${ICON.camera}</span>`:''}</div>${detail}</div>
+      <span class="r-tag anywhere">${STORES[i.store].name}</span>${qtyHint}${circle}</div>`;
   });
   html+='</div>';
   body.innerHTML=html;
+}
+// Forgiving matcher: every word you type must START a word in the item's name
+// or detail (so "men" finds "Men deodorant" but not "Parchment"), and a
+// trailing s / 's is ignored, so "mens" works too.
+function searchMatch(i,q){
+  const words=(i.name+' '+(i.detail||'')).toLowerCase().split(/[^a-z0-9à-ÿ&']+/).filter(Boolean);
+  return q.split(/\s+/).every(w=>{
+    if(!w) return true;
+    const t=w.replace(/'?s$/,'');
+    return words.some(h=>h.startsWith(w)||(t&&h.startsWith(t)));
+  });
 }
 function searchAdd(id){
   const i=items.find(x=>x.id===id); if(!i)return;
